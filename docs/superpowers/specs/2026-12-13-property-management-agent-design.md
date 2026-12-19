@@ -6,7 +6,9 @@ Status: Draft for owner review (updated 2026-12-19 with owner answers)
 ## 1. Intent
 
 A family-owned property company is starting to manage 7–8 properties and will
-grow. Today everything lives in spreadsheets that are hard to keep up to date.
+grow. They are starting from the ground up: there are no existing records to
+migrate, and they want to avoid the spreadsheets that are hard to keep up to
+date.
 They want one internal web app, with an AI agent built in, that:
 
 - keeps the books per property with as little typing as possible, and turns
@@ -19,7 +21,7 @@ They want one internal web app, with an AI agent built in, that:
 - explains tax strategy options as informational guidelines;
 - lets them ask questions across all of it in plain English.
 
-**Success:** the family stops maintaining spreadsheets by hand; numbers are
+**Success:** the family never needs to keep the books in spreadsheets; numbers are
 current within a month; they can answer "how is each property doing?" in
 seconds; and they hear about matching deals without searching.
 
@@ -27,8 +29,10 @@ seconds; and they hear about matching deals without searching.
 
 **Goals (v1)**
 - Internal use by family members/staff only (a handful of logins).
-- Getting financial data in cheaply: one-time spreadsheet import, monthly bank
-  CSV upload with AI categorization, receipt photo capture.
+- Fast setup from scratch: a guided setup for entities, properties, units,
+  mortgages, tenants and leases.
+- Getting financial data in cheaply: monthly bank CSV upload with AI
+  categorization, receipt photo capture.
 - Dashboards: cash flow, NOI, expenses by category, per-property and portfolio.
 - Tenant/lease records, rent status, renewal and maintenance tracking.
 - AI agent (chat) grounded in the company's own data.
@@ -44,7 +48,7 @@ seconds; and they hear about matching deals without searching.
 - Per-user permissions (everyone sees everything in v1).
 
 **Anti-goals (would be a failure even if it works)**
-- Anything that needs as much manual upkeep as the spreadsheets.
+- Anything that needs as much manual upkeep as spreadsheets would.
 - Presenting tax content as advice or telling the user what they should do.
 - Scraping sites whose terms forbid it (Zillow, Redfin, Realtor.com), bypassing
   logins/CAPTCHAs, or storing copyrighted listing photos/descriptions.
@@ -58,8 +62,9 @@ seconds; and they hear about matching deals without searching.
 - Maintainer: Darrien maintains the app himself. Keep it conventional and well
   documented; add health checks so breakages (e.g., a county scraper) surface
   as clear alerts rather than silent gaps.
-- Ownership: a Texas series LLC, each property in its own series, kept fully
-  separate. The app must respect and reinforce that separation (see 6.2).
+- Ownership: a Texas series LLC is planned (not yet formed), each property in
+  its own series, kept fully separate. The app must work before the LLC exists,
+  then respect and reinforce the separation once it does (see 6.2).
 - Sensitive data (tenant PII, bank transactions): authenticated access only,
   encrypted in transit and at rest, regular backups.
 - The repo currently holds an unrelated ML library (`rectified-flow/`); leave it
@@ -73,8 +78,9 @@ seconds; and they hear about matching deals without searching.
 | Google Sheets as source of truth with app on top | Familiar, but keeps the failing system; hand edits break structure | Rejected |
 | Local desktop app | Cheapest/private, but one machine, no phone, alerts only when on | Rejected |
 
-Data-in approaches: **A) spreadsheet import + monthly bank CSV upload with AI
-categorization + receipt snapshots — chosen**; B) Plaid bank sync — later;
+Data-in approaches: **A) monthly bank CSV upload with AI categorization +
+receipt snapshots — chosen** (originally included a spreadsheet import, dropped
+because there are no existing records); B) Plaid bank sync — later;
 C) Stripe rent collection — later, if ever.
 
 Market data: free public data (trends) + Rentcast (listings, rent/value
@@ -85,10 +91,12 @@ the big listing portals are excluded.
 ## 5. Decisions made with the owner
 
 - Users: the family company only; starts at 7–8 properties.
-- Ownership: Texas series LLC, one property per series, fully separate.
+- Ownership: Texas series LLC planned, one property per series, fully
+  separate. Not yet formed. Leaning toward one bank account per series, not
+  decided.
 - Rent: mostly paid by Zelle.
-- Existing spreadsheets hold everything: income, expenses, tenants, leases,
-  mortgages, in one consistent layout across all properties and years.
+- No existing records: properties, tenants, leases and mortgages are entered
+  fresh.
 - Deals start with Harris County and surrounding counties.
 - Darrien maintains the app.
 - Financial ingestion: option A (above); future switch to bank sync expected.
@@ -112,12 +120,16 @@ the big listing portals are excluded.
 ### 6.2 Core data model
 - `entities` — the master LLC and each series (name, type, EIN if any, tax
   filing type). Each property belongs to exactly one series. The model allows a
-  series to own several properties, though today it is one each.
+  series to own several properties, though the plan is one each. Until the
+  LLC is formed, properties sit under a placeholder "owner" entity; moving a
+  property into its series later is a simple reassignment that keeps history
+  and records the effective date (transactions before it stay with the prior
+  owner for reporting).
 - `bank_accounts` — institution, last four digits, owning entity, optional
   default property. If an account belongs to a single-property series, every
   transaction in it is assigned to that property automatically; only accounts
-  shared across properties need AI property assignment. (Whether each series
-  has its own account is not yet known; this handles both.)
+  shared across properties need AI property assignment. (One account per
+  series is the leaning, not decided; this handles shared accounts too.)
 - `properties` — address, type, units, purchase price/date, current value
   estimate, mortgage (lender, balance, rate, payment), usage (LTR/STR/vacant).
 - `units` — per property.
@@ -125,7 +137,7 @@ the big listing portals are excluded.
   status; renewal reminders. Tenants carry `payer_aliases` (the names their
   Zelle payments arrive under) for rent matching.
 - `transactions` — date, amount, description, bank account, entity, property
-  (nullable until assigned), category, source (`spreadsheet_import`, `bank_csv`, `receipt`,
+  (nullable until assigned), category, source (`bank_csv`, `receipt`,
   `manual`, later `plaid`), source reference, review status
   (`suggested` / `confirmed`), dedupe hash.
 - `categories` — rent, repairs, utilities, insurance, taxes, mortgage interest,
@@ -134,10 +146,6 @@ the big listing portals are excluded.
   entity's filing type (e.g., Schedule E vs. a partnership return), set per
   entity by the CPA's guidance; the builder makes this mapping configurable.
 
-**Series separation rules.** Every report, dashboard and export can be scoped
-to one series. The app flags possible commingling: a transaction in one
-series' account assigned to another series' property, or transfers between
-series accounts. Flags are surfaced for review, never silently fixed.
 - `receipts` — image, extracted fields, linked transaction.
 - `maintenance_requests` — property/unit, description, status, cost.
 - `deal_criteria` — saved searches (areas, price range, beds, min cap rate /
@@ -146,13 +154,17 @@ series accounts. Flags are surfaced for review, never silently fixed.
   computed metrics, matched criteria, first seen, status (new/saved/dismissed).
 - `market_metrics` — area, metric, period, value, source.
 
+**Series separation rules.** Every report, dashboard and export can be scoped
+to one series. The app flags possible commingling: a transaction in one
+series' account assigned to another series' property, or transfers between
+series accounts. Flags are surfaced for review, never silently fixed.
+
 ### 6.3 Modules
-1. **Imports.** Upload existing spreadsheets → pick the record type (transactions,
-   properties/mortgages, tenants, leases) → column-mapping screen → preview →
-   import. Mappings are saved per layout so repeated layouts import in one
-   click. Every property's sheet uses the same layout, going back as many years
-   as the family has managed them, so one saved mapping per record type covers
-   the whole history; the importer must handle multi-year files in one go. Bank CSV upload → parse (per-bank column mapping saved once) → dedupe
+1. **Setup and imports.** A guided first-run setup walks through entities
+   (placeholder owner now, series later), each property and its units,
+   mortgage terms, and current tenants and leases. Each step can be skipped and
+   finished later; the AI agent can help ("I bought 123 Elm for $210k with a 30
+   year loan at 7%" → prefilled form to confirm). Bank CSV upload → parse (per-bank column mapping saved once) → dedupe
    → AI suggests property + category per row (using description, amount,
    history of past confirmed rows) → review queue where a person confirms or
    corrects in bulk. Corrections feed future suggestions. Receipt photo (mobile
@@ -211,8 +223,9 @@ series accounts. Flags are surfaced for review, never silently fixed.
 - Audit fields (who/when) on financial records.
 
 ## 7. Suggested build order
-1. Foundation: project, auth, properties/units, data model.
-2. Imports (spreadsheet, bank CSV, review queue, AI categorization).
+1. Foundation: project, auth, data model, guided setup (entities, properties,
+   units, mortgages).
+2. Bank CSV import, review queue, AI categorization, receipts.
 3. Financial dashboards and exports.
 4. Tenants and leases.
 5. AI agent over the above.
@@ -222,8 +235,8 @@ series accounts. Flags are surfaced for review, never silently fixed.
 9. Tax guide.
 
 ## 8. Still to come from the owner (design handles either answer)
-- Whether the series LLC is already formed, and whether each series has its own
-  bank account.
+- When the series LLC is formed, and the final bank account setup (leaning
+  one account per series).
 - Order of the surrounding counties after Harris.
 
 ## 9. Left to the builder

@@ -1,7 +1,7 @@
 # Property Management Agent — Design
 
 Date: 2026-12-13
-Status: Draft for owner review
+Status: Draft for owner review (updated 2026-12-19 with owner answers)
 
 ## 1. Intent
 
@@ -52,8 +52,14 @@ seconds; and they hear about matching deals without searching.
 
 ## 3. Constraints
 
-- Small budget: hosting ~$0–25/mo, plus AI usage and Rentcast tier.
-- Low-maintenance: a non-developer family must be able to run it.
+- Budget: hosting ~$45/mo (Supabase Pro for daily backups and no idle pausing,
+  ~$25; Vercel Pro, since the free tier disallows commercial use, ~$20), plus AI
+  usage and Rentcast tier.
+- Maintainer: Darrien maintains the app himself. Keep it conventional and well
+  documented; add health checks so breakages (e.g., a county scraper) surface
+  as clear alerts rather than silent gaps.
+- Ownership: a Texas series LLC, each property in its own series, kept fully
+  separate. The app must respect and reinforce that separation (see 6.2).
 - Sensitive data (tenant PII, bank transactions): authenticated access only,
   encrypted in transit and at rest, regular backups.
 - The repo currently holds an unrelated ML library (`rectified-flow/`); leave it
@@ -79,6 +85,12 @@ the big listing portals are excluded.
 ## 5. Decisions made with the owner
 
 - Users: the family company only; starts at 7–8 properties.
+- Ownership: Texas series LLC, one property per series, fully separate.
+- Rent: mostly paid by Zelle.
+- Existing spreadsheets hold everything: income, expenses, tenants, leases,
+  mortgages.
+- Deals start with Harris County and surrounding counties.
+- Darrien maintains the app.
 - Financial ingestion: option A (above); future switch to bank sync expected.
 - Platform: hosted web app.
 - Tax: informational guide of options, each with "who typically qualifies" and
@@ -98,18 +110,34 @@ the big listing portals are excluded.
 - Email alerts via a transactional email service.
 
 ### 6.2 Core data model
+- `entities` — the master LLC and each series (name, type, EIN if any, tax
+  filing type). Each property belongs to exactly one series. The model allows a
+  series to own several properties, though today it is one each.
+- `bank_accounts` — institution, last four digits, owning entity, optional
+  default property. If an account belongs to a single-property series, every
+  transaction in it is assigned to that property automatically; only accounts
+  shared across properties need AI property assignment. (Whether each series
+  has its own account is not yet known; this handles both.)
 - `properties` — address, type, units, purchase price/date, current value
   estimate, mortgage (lender, balance, rate, payment), usage (LTR/STR/vacant).
 - `units` — per property.
 - `tenants`, `leases` — tenant contact info, unit, start/end, rent, deposit,
-  status; renewal reminders.
-- `transactions` — date, amount, description, property (nullable until
-  assigned), category, source (`spreadsheet_import`, `bank_csv`, `receipt`,
+  status; renewal reminders. Tenants carry `payer_aliases` (the names their
+  Zelle payments arrive under) for rent matching.
+- `transactions` — date, amount, description, bank account, entity, property
+  (nullable until assigned), category, source (`spreadsheet_import`, `bank_csv`, `receipt`,
   `manual`, later `plaid`), source reference, review status
   (`suggested` / `confirmed`), dedupe hash.
 - `categories` — rent, repairs, utilities, insurance, taxes, mortgage interest,
   mortgage principal, management, capex, etc. Map to Schedule E lines where
-  sensible so CPA export is clean.
+  sensible so CPA export is clean. The tax-line mapping depends on each
+  entity's filing type (e.g., Schedule E vs. a partnership return), set per
+  entity by the CPA's guidance; the builder makes this mapping configurable.
+
+**Series separation rules.** Every report, dashboard and export can be scoped
+to one series. The app flags possible commingling: a transaction in one
+series' account assigned to another series' property, or transfers between
+series accounts. Flags are surfaced for review, never silently fixed.
 - `receipts` — image, extracted fields, linked transaction.
 - `maintenance_requests` — property/unit, description, status, cost.
 - `deal_criteria` — saved searches (areas, price range, beds, min cap rate /
@@ -119,8 +147,12 @@ the big listing portals are excluded.
 - `market_metrics` — area, metric, period, value, source.
 
 ### 6.3 Modules
-1. **Imports.** Upload existing spreadsheets → column-mapping screen → preview →
-   import. Bank CSV upload → parse (per-bank column mapping saved once) → dedupe
+1. **Imports.** Upload existing spreadsheets → pick the record type (transactions,
+   properties/mortgages, tenants, leases) → column-mapping screen → preview →
+   import. Mappings are saved per layout so repeated layouts import in one
+   click. (Years of history and whether layouts match are not yet known; if
+   layouts differ wildly, Darrien may prefer a one-time migration script, which
+   uses the same import code underneath.) Bank CSV upload → parse (per-bank column mapping saved once) → dedupe
    → AI suggests property + category per row (using description, amount,
    history of past confirmed rows) → review queue where a person confirms or
    corrects in bulk. Corrections feed future suggestions. Receipt photo (mobile
@@ -131,8 +163,11 @@ the big listing portals are excluded.
    income vs expenses, expenses by category, NOI, cap rate, cash-on-cash, YTD
    vs last year, rent collected vs expected. Date range filters. Export to CSV/
    Excel (including a Schedule E–style summary per property for the CPA).
-3. **Tenants.** Tenant and lease records, rent roll, who is late (based on
-   expected rent vs received transactions), upcoming renewals/expirations,
+3. **Tenants.** Tenant and lease records, rent roll, who is late. Rent arrives
+   mostly by Zelle, which shows in bank CSVs as a deposit with the payer's
+   name: match on payer alias + amount + date window against active leases;
+   partial or ambiguous matches go to the review queue; a person can always
+   "mark paid" by hand (cash, checks, odd cases). Also upcoming renewals/expirations,
    maintenance requests with cost tracking. No tenant logins in v1.
 4. **Property evaluation.** For a property: compare usage options (long-term
    rental, short-term rental, mid-term, sell, renovate-and-hold) using its own
@@ -148,7 +183,13 @@ the big listing portals are excluded.
    estimated rent, cap rate, cash-on-cash using the company's financing
    assumptions; leads matching saved criteria are listed and emailed as a
    digest. Store facts only, link to source. County scrapers are one module per
-   county; start with the counties the family names.
+   county. **Start with Harris County**, then surrounding counties (Fort Bend,
+   Montgomery, Brazoria, Galveston, Waller, Chambers, Liberty) in an order the
+   owner picks. Before building each county module, do a feasibility check:
+   which records are public, whether bulk downloads exist (preferred over
+   scraping), and what the site's terms and robots.txt allow. Counties that
+   cannot be done legally are skipped. Each scraper reports a health status;
+   failures email Darrien.
 7. **Tax strategy guide.** Curated informational pages (depreciation, cost
    segregation, bonus depreciation, 1031 exchange, STR rules, REPS, QBI, repairs
    vs improvements, home office, entity structure basics). Each: what it is,
@@ -165,6 +206,8 @@ the big listing portals are excluded.
 - Invite-only accounts; all tables protected by row-level security.
 - Secrets (Claude, Rentcast, email) in host environment variables.
 - Daily database backups (Supabase built-in) plus monthly full CSV export.
+- A short operations guide in the repo for Darrien: deploys, keys, backups,
+  restoring, and fixing a broken scraper.
 - Audit fields (who/when) on financial records.
 
 ## 7. Suggested build order
@@ -178,7 +221,13 @@ the big listing portals are excluded.
 8. Property evaluation.
 9. Tax guide.
 
-## 8. Left to the builder
+## 8. Still to come from the owner (design handles either answer)
+- Whether the series LLC is already formed, and whether each series has its own
+  bank account.
+- How many years of spreadsheet history, and whether layouts are consistent.
+- Order of the surrounding counties after Harris.
+
+## 9. Left to the builder
 - Exact libraries, UI component kit, chart library, email provider.
 - Category list details and Schedule E mapping.
 - Dedupe rules for transactions.

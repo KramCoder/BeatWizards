@@ -88,7 +88,7 @@ the big listing portals are excluded.
 - Ownership: Texas series LLC, one property per series, fully separate.
 - Rent: mostly paid by Zelle.
 - Existing spreadsheets hold everything: income, expenses, tenants, leases,
-  mortgages.
+  mortgages, in one consistent layout across all properties and years.
 - Deals start with Harris County and surrounding counties.
 - Darrien maintains the app.
 - Financial ingestion: option A (above); future switch to bank sync expected.
@@ -150,9 +150,9 @@ series accounts. Flags are surfaced for review, never silently fixed.
 1. **Imports.** Upload existing spreadsheets → pick the record type (transactions,
    properties/mortgages, tenants, leases) → column-mapping screen → preview →
    import. Mappings are saved per layout so repeated layouts import in one
-   click. (Years of history and whether layouts match are not yet known; if
-   layouts differ wildly, Darrien may prefer a one-time migration script, which
-   uses the same import code underneath.) Bank CSV upload → parse (per-bank column mapping saved once) → dedupe
+   click. Every property's sheet uses the same layout, going back as many years
+   as the family has managed them, so one saved mapping per record type covers
+   the whole history; the importer must handle multi-year files in one go. Bank CSV upload → parse (per-bank column mapping saved once) → dedupe
    → AI suggests property + category per row (using description, amount,
    history of past confirmed rows) → review queue where a person confirms or
    corrects in bulk. Corrections feed future suggestions. Receipt photo (mobile
@@ -224,7 +224,6 @@ series accounts. Flags are surfaced for review, never silently fixed.
 ## 8. Still to come from the owner (design handles either answer)
 - Whether the series LLC is already formed, and whether each series has its own
   bank account.
-- How many years of spreadsheet history, and whether layouts are consistent.
 - Order of the surrounding counties after Harris.
 
 ## 9. Left to the builder
